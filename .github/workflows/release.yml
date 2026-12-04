@@ -47,7 +47,21 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
           ASSET: ${{ steps.version.outputs.asset }}
         run: |
-          git archive --format=zip --output="$ASSET" "$GITHUB_SHA" -- SellToForever/
+          stage=$(mktemp -d)
+          git archive "$GITHUB_SHA" SellToForever/ | tar -x -C "$stage"
+          toc=SellToForever/SellToForever.toc
+          version=${TAG#release/}
+          sed -i "s/^## Version: dev$/## Version: $version/" "$stage/$toc"
+          (cd "$stage" && zip -qr "$GITHUB_WORKSPACE/$ASSET" SellToForever)
+          unzip -tq "$ASSET"
+          manifest=$(unzip -p "$ASSET" "$toc")
+          grep -Fxq "## Version: $version" <<< "$manifest"
+          entries=$(unzip -Z1 "$ASSET")
+          grep -Fxq 'SellToForever/LICENSE' <<< "$entries"
+          while IFS= read -r file; do
+            [[ "$file" == *.lua ]] || continue
+            grep -Fxq "SellToForever/${file//\\//}" <<< "$entries"
+          done <<< "$manifest"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ASSET" --clobber
           else

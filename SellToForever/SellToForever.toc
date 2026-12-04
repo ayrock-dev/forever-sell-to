@@ -1,5 +1,7 @@
 ## Interface: 16001
 ## Title: Sell To Forever
+## Notes: Shows whether to sell an item to a vendor or your faction's Auction House.
+## Version: dev
 ## Author: ayrock-dev
 ## OptionalDeps: Auctionator, TradeSkillMaster
 ## SavedVariablesPerCharacter: SellToForeverPrices
