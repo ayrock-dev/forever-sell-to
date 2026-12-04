@@ -1,0 +1,73 @@
+local homeMarket, hookedDatabase
+local frame = CreateFrame("Frame")
+frame:RegisterEvent("AUCTION_HOUSE_SHOW")
+frame:RegisterEvent("AUCTION_HOUSE_CLOSED")
+frame:SetScript("OnEvent", function(_, event)
+    local faction = UnitFactionGroup("player")
+    homeMarket = event == "AUCTION_HOUSE_SHOW"
+        and (faction == "Alliance" or faction == "Horde")
+        and UnitFactionGroup("npc") == faction
+    if not homeMarket then return end
+
+    if not SellToForeverPrices or SellToForeverPrices.faction ~= faction then
+        SellToForeverPrices = { faction = faction, items = {} }
+    end
+
+    local db = Auctionator and Auctionator.Database
+    if not db or not db.SetPrice or db == hookedDatabase then return end
+    hookedDatabase = db
+    hooksecurefunc(db, "SetPrice", function(self, key, price)
+        if homeMarket and self == hookedDatabase and price and price > 0 then
+            SellToForeverPrices.items[key] = { price, time() }
+        end
+    end)
+end)
+
+local function auctionPrice(link)
+    local cache = SellToForeverPrices
+    if Auctionator and Auctionator.Utilities and cache and cache.faction == UnitFactionGroup("player") then
+        local quote
+        Auctionator.Utilities.DBKeyFromLink(link, function(keys)
+            quote = cache.items[keys[1]]
+        end)
+        if quote and time() - quote[2] < 2 * 86400 then return quote[1] end
+    end
+
+    if TSM_API and TSM_API.ToItemString and TSM_API.GetCustomPriceValue then
+        local item = TSM_API.ToItemString(link)
+        if item then return TSM_API.GetCustomPriceValue("DBMinBuyout", item) end
+    end
+end
+
+local function cannotAuction(data, bindType)
+    if bindType == 1 or bindType == 4 then return true end
+    for _, line in ipairs(data.lines or {}) do
+        local label = line.leftText
+        if label and (label == ITEM_SOULBOUND or label == ITEM_ACCOUNTBOUND
+            or label == ITEM_BNETACCOUNTBOUND or label == ITEM_CONJURED) then
+            return true
+        end
+    end
+end
+
+TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
+    if tooltip.IsTooltipType and not tooltip:IsTooltipType(Enum.TooltipDataType.Item) then return end
+    if tooltip.GetPrimaryTooltipData and tooltip:GetPrimaryTooltipData() ~= data then return end
+    local _, link = TooltipUtil.GetDisplayedItem(tooltip)
+    if not link then return end
+    local vendor, _, _, bindType = select(11, C_Item.GetItemInfo(link))
+    if not vendor then return end
+
+    local destination, price = "vendor", vendor
+    if not cannotAuction(data, bindType) then
+        local buyout = auctionPrice(link)
+        if not buyout or buyout <= 0 then return end
+        if buyout - math.floor(buyout / 20) > vendor then
+            destination, price = "AH", buyout
+        end
+    end
+    if price > 0 then
+        tooltip:AddLine("|TInterface\\MoneyFrame\\UI-GoldIcon:12|t Sell to " .. destination
+            .. " for " .. GetCoinTextureString(price), 1, 1, 1)
+    end
+end)

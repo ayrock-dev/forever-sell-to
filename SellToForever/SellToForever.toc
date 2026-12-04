@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: Sell To Forever
+## Author: ayrock-dev
+## OptionalDeps: Auctionator, TradeSkillMaster
+## SavedVariablesPerCharacter: SellToForeverPrices
+
+SellToForever.lua
