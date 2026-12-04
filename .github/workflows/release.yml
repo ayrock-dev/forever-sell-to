@@ -47,7 +47,7 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
           ASSET: ${{ steps.version.outputs.asset }}
         run: |
-          git archive --format=zip --output="$ASSET" "$GITHUB_SHA"
+          git archive --format=zip --output="$ASSET" "$GITHUB_SHA" -- SellToForever/
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ASSET" --clobber
           else
