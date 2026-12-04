@@ -1,5 +1,5 @@
-name: Publish to addon platforms
-run-name: Publish ${{ inputs.tag }} to ${{ inputs.destination }}
+name: Publish to CurseForge
+run-name: Publish ${{ inputs.tag }} to CurseForge
 
 on:
   workflow_dispatch:
@@ -8,25 +8,16 @@ on:
         description: Existing GitHub release tag (release/X.Y.Z)
         required: true
         type: string
-      destination:
-        description: Publish to
-        type: choice
-        options: [Both, CurseForge, Wago]
-        default: Both
 
 permissions:
   contents: read
 
 jobs:
   publish:
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: ${{ fromJSON(inputs.destination == 'Both' && '["CurseForge","Wago"]' || inputs.destination == 'CurseForge' && '["CurseForge"]' || '["Wago"]') }}
-    name: Publish to ${{ matrix.platform }}
+    name: Publish to CurseForge
     runs-on: ubuntu-latest
     concurrency:
-      group: publish-${{ inputs.tag }}-${{ matrix.platform }}
+      group: publish-${{ inputs.tag }}-CurseForge
       cancel-in-progress: false
     env:
       TAG: ${{ inputs.tag }}
@@ -55,7 +46,6 @@ jobs:
           printf 'ASSET=%s\nVERSION=%s\nPATCH=%s\n' "$asset" "$version" "$patch" >> "$GITHUB_ENV"
 
       - name: Upload to CurseForge
-        if: matrix.platform == 'CurseForge'
         env:
           PROJECT: ${{ vars.CF_PROJECT_ID }}
           TOKEN: ${{ secrets.CF_API_KEY }}
@@ -72,19 +62,3 @@ jobs:
             relations: {projects: ["auctionator","tradeskill-master"] | map({slug: ., type: "optionalDependency"})}
           }' > metadata.json
           curl -fsS -H "X-Api-Token: $TOKEN" -F 'metadata=<metadata.json' -F "file=@$ASSET" "$api/projects/$PROJECT/upload-file" | jq -er '.id'
-
-      - name: Upload to Wago
-        if: matrix.platform == 'Wago'
-        env:
-          PROJECT: ${{ vars.WAGO_PROJECT_ID }}
-          TOKEN: ${{ secrets.WAGO_API_TOKEN }}
-        run: |
-          set -euo pipefail
-          : "${PROJECT:?Set WAGO_PROJECT_ID}" "${TOKEN:?Set WAGO_API_TOKEN}"
-          [[ "$PROJECT" =~ ^[a-zA-Z0-9]+$ ]]
-          jq -n --arg version "$VERSION" --arg patch "$PATCH" --rawfile notes notes.md '{
-            label: $version, stability: "stable", supported_forever_patches: [$patch], changelog: $notes
-          }' > metadata.json
-          status=$(curl -fsS -o response.json -w '%{http_code}' -H "Authorization: Bearer $TOKEN" -H 'Accept: application/json' \
-            -F 'metadata=<metadata.json' -F "file=@$ASSET" "https://addons.wago.io/api/projects/$PROJECT/version")
-          [[ "$status" == 200 || "$status" == 201 ]] || { echo "Unexpected Wago status $status"; exit 1; }
