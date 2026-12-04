@@ -1,4 +1,4 @@
-name: Publish to CurseForge
+name: 🚢 Publish
 run-name: Publish ${{ inputs.tag }} to CurseForge
 
 on:
