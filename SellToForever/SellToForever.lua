@@ -55,14 +55,21 @@ TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tool
     if tooltip.GetPrimaryTooltipData and tooltip:GetPrimaryTooltipData() ~= data then return end
     local _, link = TooltipUtil.GetDisplayedItem(tooltip)
     if not link then return end
-    local vendor, _, _, bindType = select(11, C_Item.GetItemInfo(link))
+    local maxStack, _, _, vendor, _, _, bindType = select(8, C_Item.GetItemInfo(link))
+    if maxStack == 1 then
+        for _, line in ipairs(data.lines or {}) do
+            if line.type == Enum.TooltipDataLineType.SellPrice and line.price then
+                vendor = line.price
+                break
+            end
+        end
+    end
     if not vendor then return end
 
     local destination, price = "vendor", vendor
     if not cannotAuction(data, bindType) then
         local buyout = auctionPrice(link)
-        if not buyout or buyout <= 0 then return end
-        if buyout - math.floor(buyout / 20) > vendor then
+        if buyout and buyout - math.floor(buyout / 20) > vendor then
             destination, price = "AH", buyout
         end
     end
