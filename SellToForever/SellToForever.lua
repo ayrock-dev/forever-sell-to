@@ -68,6 +68,6 @@ TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tool
     end
     if price > 0 then
         tooltip:AddLine("|TInterface\\MoneyFrame\\UI-GoldIcon:12|t Sell to " .. destination
-            .. " for " .. GetCoinTextureString(price), 1, 1, 1)
+            .. " for " .. C_CurrencyInfo.GetCoinTextureString(price), 1, 1, 1)
     end
 end)
