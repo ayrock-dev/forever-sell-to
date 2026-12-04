@@ -1,0 +1,90 @@
+name: Publish to addon platforms
+run-name: Publish ${{ inputs.tag }} to ${{ inputs.destination }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing GitHub release tag (release/X.Y.Z)
+        required: true
+        type: string
+      destination:
+        description: Publish to
+        type: choice
+        options: [Both, CurseForge, Wago]
+        default: Both
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(inputs.destination == 'Both' && '["CurseForge","Wago"]' || inputs.destination == 'CurseForge' && '["CurseForge"]' || '["Wago"]') }}
+    name: Publish to ${{ matrix.platform }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish-${{ inputs.tag }}-${{ matrix.platform }}
+      cancel-in-progress: false
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Download release ZIP and notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^release/(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "Expected release/X.Y.Z"; exit 1; }
+          version=${TAG#release/}
+          asset="SellToForever-$version.zip"
+          gh release view "$TAG" --json isDraft,isPrerelease,body,assets > release.json
+          jq -e '(.isDraft or .isPrerelease) | not' release.json >/dev/null
+          gh release download "$TAG" --pattern "$asset"
+          digest=$(jq -er --arg name "$asset" '.assets[] | select(.name == $name) | .digest | capture("^sha256:(?<hash>[0-9a-f]{64})$").hash' release.json)
+          echo "$digest  $asset" | sha256sum --check
+          unzip -tq "$asset"
+          if unzip -Z1 "$asset" | grep -v '^SellToForever/' ; then echo "Unexpected ZIP layout"; exit 1; fi
+          toc=$(unzip -p "$asset" SellToForever/SellToForever.toc)
+          interface=$(sed -nE 's/^## Interface: ([0-9]+)\r?$/\1/p' <<< "$toc")
+          [[ "$interface" =~ ^[1-9][0-9]{4,5}$ ]]
+          patch="$((interface / 10000)).$((interface / 100 % 100)).$((interface % 100))"
+          jq -r '.body // ""' release.json > notes.md
+          printf 'ASSET=%s\nVERSION=%s\nPATCH=%s\n' "$asset" "$version" "$patch" >> "$GITHUB_ENV"
+
+      - name: Upload to CurseForge
+        if: matrix.platform == 'CurseForge'
+        env:
+          PROJECT: ${{ vars.CF_PROJECT_ID }}
+          TOKEN: ${{ secrets.CF_API_KEY }}
+        run: |
+          set -euo pipefail
+          : "${PROJECT:?Set CF_PROJECT_ID}" "${TOKEN:?Set CF_API_KEY}"
+          [[ "$PROJECT" =~ ^[0-9]+$ ]]
+          api=https://wow.curseforge.com/api
+          curl -fsS -H "X-Api-Token: $TOKEN" "$api/game/versions" > versions.json
+          id=$(jq -er --arg patch "$PATCH" '[.[] | select(.gameVersionTypeID == 88568 and .name == $patch) | .id] | select(length == 1) | first' versions.json)
+          jq -n --argjson id "$id" --arg version "$VERSION" --rawfile notes notes.md '{
+            displayName: ("Sell To Forever " + $version), releaseType: "release",
+            gameVersions: [$id], changelogType: "markdown", changelog: $notes,
+            relations: {projects: ["auctionator","tradeskill-master"] | map({slug: ., type: "optionalDependency"})}
+          }' > metadata.json
+          curl -fsS -H "X-Api-Token: $TOKEN" -F 'metadata=<metadata.json' -F "file=@$ASSET" "$api/projects/$PROJECT/upload-file" | jq -er '.id'
+
+      - name: Upload to Wago
+        if: matrix.platform == 'Wago'
+        env:
+          PROJECT: ${{ vars.WAGO_PROJECT_ID }}
+          TOKEN: ${{ secrets.WAGO_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${PROJECT:?Set WAGO_PROJECT_ID}" "${TOKEN:?Set WAGO_API_TOKEN}"
+          [[ "$PROJECT" =~ ^[a-zA-Z0-9]+$ ]]
+          jq -n --arg version "$VERSION" --arg patch "$PATCH" --rawfile notes notes.md '{
+            label: $version, stability: "stable", supported_forever_patches: [$patch], changelog: $notes
+          }' > metadata.json
+          status=$(curl -fsS -o response.json -w '%{http_code}' -H "Authorization: Bearer $TOKEN" -H 'Accept: application/json' \
+            -F 'metadata=<metadata.json' -F "file=@$ASSET" "https://addons.wago.io/api/projects/$PROJECT/version")
+          [[ "$status" == 200 || "$status" == 201 ]] || { echo "Unexpected Wago status $status"; exit 1; }
