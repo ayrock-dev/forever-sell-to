@@ -50,7 +50,7 @@ local function cannotAuction(data, bindType)
     end
 end
 
-TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
+local function recommendation(tooltip, data)
     if tooltip.IsTooltipType and not tooltip:IsTooltipType(Enum.TooltipDataType.Item) then return end
     if tooltip.GetPrimaryTooltipData and tooltip:GetPrimaryTooltipData() ~= data then return end
     local _, link = TooltipUtil.GetDisplayedItem(tooltip)
@@ -74,7 +74,26 @@ TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tool
         end
     end
     if price > 0 then
-        tooltip:AddLine("|TInterface\\MoneyFrame\\UI-GoldIcon:12|t Sell to " .. destination
-            .. " for " .. C_CurrencyInfo.GetCoinTextureString(price), 1, 1, 1)
+        return "|TInterface\\MoneyFrame\\UI-GoldIcon:12|t Sell to " .. destination
+            .. " for " .. C_CurrencyInfo.GetCoinTextureString(price)
+    end
+end
+
+local recommendations = setmetatable({}, { __mode = "k" })
+
+TooltipDataProcessor.AddTooltipPreCall(Enum.TooltipDataType.Item, function(tooltip, data)
+    recommendations[tooltip:GetProcessingTooltipInfo()] = recommendation(tooltip, data)
+end)
+
+TooltipDataProcessor.AddLinePreCall(Enum.TooltipDataLineType.SellPrice, function(tooltip)
+    return recommendations[tooltip:GetProcessingTooltipInfo()] ~= nil
+end)
+
+TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip)
+    local info = tooltip:GetProcessingTooltipInfo()
+    local text = recommendations[info]
+    if text then
+        tooltip:AddLine(text, 1, 1, 1)
+        recommendations[info] = nil
     end
 end)
